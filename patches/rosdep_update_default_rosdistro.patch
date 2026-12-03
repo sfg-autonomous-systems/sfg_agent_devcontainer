@@ -1,0 +1,13 @@
+--- /usr/lib/python3/dist-packages/rosdep2/main.py
++++ /usr/lib/python3/dist-packages/rosdep2/main.py
+@@ -689,7 +689,9 @@
+         update_sources_list(success_handler=update_success_handler,
+                             error_handler=update_error_handler,
+                             skip_eol_distros=not options.include_eol_distros,
+-                            ros_distro=options.ros_distro,
++                            # Only fetch the current ROS distro by default. Also works if it is end-of-life.
++                            ros_distro=options.ros_distro or (
++                                None if options.include_eol_distros else os.environ.get('ROS_DISTRO')),
+                             quiet=options.quiet)
+         if not options.quiet:
+             print('updated cache in %s' % (sources_cache_dir))

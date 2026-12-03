@@ -206,7 +206,7 @@ RUN mkdir -p "${HOME}/dependencies/colcon_ws/src" && cd "${HOME}/dependencies/co
     cd ".." && \
     vcs import <"src/ffmpeg_image_transport/ffmpeg_image_transport.repos" && \
     source "/opt/ros/${ROS_DISTRO}/setup.bash" && \
-    sudo apt-get update && rosdep update && sudo -E rosdep install -y --from-paths "." --ignore-src && \
+    sudo apt-get update && rosdep update --rosdistro "${ROS_DISTRO}" && sudo -E rosdep install -y --from-paths "." --ignore-src && \
     cd "src" && \
     \
     for package in "ffmpeg_encoder_decoder" "ffmpeg_image_transport_msgs" "ffmpeg_image_transport"; do \
@@ -244,12 +244,12 @@ RUN --mount=type=bind,source=".devcontainer/patches",target="/tmp/patches",ro \
     for PATCH in "/tmp/patches/"*".patch"; do \
         # Check if the patch file actually exists (glob might return the pattern if no files match).
         [ -f "${PATCH}" ] || continue; \
-        sudo patch -p1 --forward <"${PATCH}"; \
+        sudo patch -p1 --forward <"${PATCH}" || exit 1; \
     done && \
     # Apply platform specific patches.
     for PATCH in "/tmp/patches/${PLATFORM}/"*".patch"; do \
         [ -f "${PATCH}" ] || continue; \
-        sudo patch -p1 --forward <"${PATCH}"; \
+        sudo patch -p1 --forward <"${PATCH}" || exit 1; \
     done
 
 #########################################################################################################
