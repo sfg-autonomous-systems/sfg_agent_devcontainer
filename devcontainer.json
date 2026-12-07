@@ -24,6 +24,7 @@
         "vscode": {
             "settings": {
                 // General settings.
+                "remote.autoForwardPorts": false,
                 "editor.formatOnSave": true,
                 "files.exclude": {
                     "**/__pycache__": true,
