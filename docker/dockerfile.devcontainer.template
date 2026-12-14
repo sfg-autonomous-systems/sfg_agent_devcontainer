@@ -65,13 +65,8 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
 RUN apt-get update && \
     # On nvidia-jetson we need to install a patched version of ffmpeg to support the Jetson's video encoding/decoding capabilities.
     if [[ ${PLATFORM} == "nvidia-jetson" ]]; then \
-        # The nvidia-jetson base image we use comes with an NVIDIA accelerated version of OpenCV. In theory this is good, but in practice it
-        # seems to be ABI incompatible with ffmpeg_image_transport and causes issues. Therefore we uninstall it and install the standard Ubuntu OpenCV version.
-        apt-get purge -y \
-            libopencv* \
-            nvidia-opencv* \ 
-            opencv-* && \
-        apt-get install -y --no-install-recommends --allow-downgrades \
+        apt-get install -y --no-install-recommends \
+            libegl1 \
             libopencv-dev \
             python3-opencv && \
         \
@@ -79,8 +74,12 @@ RUN apt-get update && \
         echo "/usr/lib/aarch64-linux-gnu/tegra" > "/etc/ld.so.conf.d/nvidia-tegra.conf" && ldconfig && \
         \
         # Install ffmpeg.
-        git clone -b "master" --depth 1 "https://github.com/berndpfrommer/jetson-ffmpeg.git" && \
+        git clone "https://github.com/Keylost/jetson-ffmpeg.git" && \
         cd "jetson-ffmpeg" && \
+        git checkout "64df5aa2eead76bfc749359481585dea1c582237" && \
+        # Drop the unused libnvjpeg dependency (renamed to libnvmm_jpeg in JetPack 7.2).
+        sed -i -e '/find_library(LIB_NVJPEG /d' -e 's/ \${LIB_NVJPEG}//' "CMakeLists.txt" && \
+        ! grep -q "LIB_NVJPEG" "CMakeLists.txt" && \
         mkdir "build" && cd "build" && \
         cmake -DCMAKE_INSTALL_PREFIX:PATH="/usr/local" ".." && make -j$(nproc) && make install && ldconfig && \
         cd "../.." && \
@@ -88,7 +87,9 @@ RUN apt-get update && \
         cd "jetson-ffmpeg" && \
         "./ffpatch.sh" "../ffmpeg" && \
         cd "../ffmpeg" && \
-        PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH}" "./configure" --enable-nvmpi --enable-shared --disable-static --prefix="/usr/local" && \
+        PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH}" "./configure" --enable-nvmpi --enable-shared --disable-static --prefix="/usr/local" \
+            # Link despite unresolved libcuda symbols in nvmpi's dependencies. Since JetPack 7, libcuda is only available at runtime.
+            --extra-ldflags="-Wl,--allow-shlib-undefined" && \
         make -j$(nproc) && \
         make install && \
         ldconfig && \
