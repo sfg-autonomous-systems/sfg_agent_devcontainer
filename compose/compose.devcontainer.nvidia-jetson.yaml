@@ -17,8 +17,8 @@ services:
         target: /usr/src/jetson_multimedia_api
         read_only: true
       - type: bind
-        source: /usr/share/vpi3
-        target: /usr/share/vpi3
+        source: /opt/nvidia/vpi4
+        target: /opt/nvidia/vpi4
         read_only: true
       - type: bind
         source: /run/jtop.sock
