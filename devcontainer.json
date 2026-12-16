@@ -18,7 +18,9 @@
         "${containerEnv:REPOSITORY_DIRECTORY}/.devcontainer/scripts/post_attach_command"
     ],
     "remoteEnv": {
-        "DISPLAY": "${containerEnv:DISPLAY}"
+        "DISPLAY": "${containerEnv:DISPLAY}",
+        // The CMake language support extension targets .NET 6. Allow it to run on the newer runtime we install.
+        "DOTNET_ROLL_FORWARD": "Major"
     },
     "customizations": {
         "vscode": {

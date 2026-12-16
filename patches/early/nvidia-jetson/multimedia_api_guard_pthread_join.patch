@@ -1,0 +1,28 @@
+--- /usr/src/jetson_multimedia_api/samples/common/classes/NvV4l2ElementPlane.cpp
++++ /usr/src/jetson_multimedia_api/samples/common/classes/NvV4l2ElementPlane.cpp
+@@ -896,7 +896,11 @@
+         return 0;
+     }
+     stop_dqthread = true;
+-    pthread_join(dq_thread, NULL);
++    // The thread may never have been started. Joining it anyway crashes since glibc 2.43 (Ubuntu 26.04).
++    if (dq_thread)
++    {
++        pthread_join(dq_thread, NULL);
++    }
+     dq_thread = 0;
+     PLANE_DEBUG_MSG("Stopped DQ Thread");
+     return 0;
+@@ -931,7 +935,11 @@
+ 
+     if (ret == 0)
+     {
+-        pthread_join(dq_thread, NULL);
++        // The thread may never have been started. Joining it anyway crashes since glibc 2.43 (Ubuntu 26.04).
++        if (dq_thread)
++        {
++            pthread_join(dq_thread, NULL);
++        }
+         dq_thread = 0;
+         PLANE_DEBUG_MSG("Stopped DQ Thread");
+     }

@@ -1,4 +1,4 @@
-FROM ros:kilted-ros-core-noble
+FROM ros:lyrical-ros-core-resolute
 
 # Use bash as shell.
 ENV SHELL=/bin/bash
@@ -8,7 +8,7 @@ USER root
 #########################################################################################################
 # Update and install required apt-get and pip dependencies.                                             #
 #########################################################################################################
-ENV ROS_DISTRO=kilted
+ENV ROS_DISTRO=lyrical
 
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
         build-essential \

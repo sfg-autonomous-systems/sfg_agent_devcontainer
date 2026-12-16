@@ -1,12 +1,12 @@
 ARG PLATFORM
 
-FROM rocm/dev-ubuntu-24.04 AS sfg-agent-devcontainer-amd
-FROM ubuntu:24.04 AS sfg-agent-devcontainer-generic
-FROM nvidia/cuda:12.5.1-devel-ubuntu24.04 AS sfg-agent-devcontainer-nvidia-jetson
+FROM rocm/dev-ubuntu-26.04 AS sfg-agent-devcontainer-amd
+FROM ubuntu:26.04 AS sfg-agent-devcontainer-generic
+FROM nvidia/cuda:13.5.0-devel-ubuntu26.04 AS sfg-agent-devcontainer-nvidia-jetson
 COPY ".devcontainer/dependencies/jetson_multimedia_api" "/usr/src/jetson_multimedia_api"
 COPY ".devcontainer/dependencies/nvidia" "/usr/lib/aarch64-linux-gnu/tegra"
-FROM nvidia/cuda:12.5.1-devel-ubuntu24.04 AS sfg-agent-devcontainer-nvidia
-FROM rocm/dev-ubuntu-24.04 AS sfg-agent-devcontainer-steamdeck
+FROM nvidia/cuda:13.5.0-devel-ubuntu26.04 AS sfg-agent-devcontainer-nvidia
+FROM rocm/dev-ubuntu-26.04 AS sfg-agent-devcontainer-steamdeck
 
 FROM sfg-agent-devcontainer-${PLATFORM} AS sfg-agent-devcontainer
 
@@ -39,7 +39,7 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
         build-essential \
         cmake \
         curl \
-        dotnet-sdk-8.0 \
+        dotnet-runtime-10.0 \
         gdb \
         git-lfs \
         iproute2 \
@@ -61,7 +61,33 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
         usbutils && \
     apt-get -y autoremove && apt-get clean && rm -rf "/var/lib/apt/lists/"*
 
-# Install ffmpeg.
+#########################################################################################################
+# Apply early patches (to files that are needed by the build steps below).                              #
+#########################################################################################################
+RUN --mount=type=bind,source=".devcontainer/patches/early",target="/tmp/patches",ro \
+    # Apply general patches.
+    for PATCH in "/tmp/patches/"*".patch"; do \
+        # Check if the patch file actually exists (glob might return the pattern if no files match).
+        [ -f "${PATCH}" ] || continue; \
+        patch -d "/" -p1 --forward <"${PATCH}" || exit 1; \
+    done && \
+    # Apply platform specific patches.
+    for PATCH in "/tmp/patches/${PLATFORM}/"*".patch"; do \
+        [ -f "${PATCH}" ] || continue; \
+        patch -d "/" -p1 --forward <"${PATCH}" || exit 1; \
+    done
+
+RUN pip install --break-system-packages --upgrade \
+        pybind11-stubgen && \
+    \
+    if [[ ${PLATFORM} == "nvidia-jetson" ]]; then \
+        pip install --break-system-packages \
+            jetson-stats==7.2.2; \
+    fi
+
+#########################################################################################################
+# Install ffmpeg.                                                                                       #
+#########################################################################################################
 RUN apt-get update && \
     # On nvidia-jetson we need to install a patched version of ffmpeg to support the Jetson's video encoding/decoding capabilities.
     if [[ ${PLATFORM} == "nvidia-jetson" ]]; then \
@@ -73,7 +99,7 @@ RUN apt-get update && \
         mkdir -p "${HOME}/dependencies" && cd "${HOME}/dependencies" && \
         echo "/usr/lib/aarch64-linux-gnu/tegra" > "/etc/ld.so.conf.d/nvidia-tegra.conf" && ldconfig && \
         \
-        # Install ffmpeg.
+        # Install ffmpeg. The major version must match the one Ubuntu ships, because our build replaces it at runtime for the prebuilt ROS packages.
         git clone "https://github.com/Keylost/jetson-ffmpeg.git" && \
         cd "jetson-ffmpeg" && \
         git checkout "64df5aa2eead76bfc749359481585dea1c582237" && \
@@ -83,11 +109,13 @@ RUN apt-get update && \
         mkdir "build" && cd "build" && \
         cmake -DCMAKE_INSTALL_PREFIX:PATH="/usr/local" ".." && make -j$(nproc) && make install && ldconfig && \
         cd "../.." && \
-        git clone -b "release/7.1" --depth 1 "git://source.ffmpeg.org/ffmpeg.git" && \
+        git clone -b "release/8.0" --depth 1 "git://source.ffmpeg.org/ffmpeg.git" && \
         cd "jetson-ffmpeg" && \
         "./ffpatch.sh" "../ffmpeg" && \
         cd "../ffmpeg" && \
         PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH}" "./configure" --enable-nvmpi --enable-shared --disable-static --prefix="/usr/local" \
+            # Ubuntu's ffmpeg libraries have the same names as this one. But the linker searches this directory before Ubuntu's, so our version will be used.
+            --libdir="/usr/local/lib/aarch64-linux-gnu" \
             # Link despite unresolved libcuda symbols in nvmpi's dependencies. Since JetPack 7, libcuda is only available at runtime.
             --extra-ldflags="-Wl,--allow-shlib-undefined" && \
         make -j$(nproc) && \
@@ -101,20 +129,11 @@ RUN apt-get update && \
             libavfilter-dev \
             libavformat-dev \
             libavutil-dev \
-            libpostproc-dev \
             libswscale-dev \
             libswresample-dev; \
     fi && \
     \
     apt-get -y autoremove && apt-get clean && rm -rf "/var/lib/apt/lists/"*
-
-RUN pip install --break-system-packages --upgrade \
-        pybind11-stubgen && \
-    \
-    if [[ ${PLATFORM} == "nvidia-jetson" ]]; then \
-        pip install --break-system-packages \
-            jetson-stats==7.2.2; \
-    fi
 
 #########################################################################################################
 # Create a non-root user.                                                                               #
@@ -164,7 +183,7 @@ COPY --chown=${USERNAME}:${USERNAME} ".devcontainer/.vscode" "${CONTAINER_WORKSP
 ENV LANG=en_US.UTF-8
 ENV RMW_IMPLEMENTATION=rmw_zenoh_cpp
 ENV COLCON_WS=${CONTAINER_REPOSITORY_MOUNT_POINT}/colcon_ws
-ENV ROS_DISTRO=kilted
+ENV ROS_DISTRO=lyrical
 
 RUN --mount=type=bind,source=".devcontainer/config",target="/tmp/config",ro \
     sudo apt-get update && sudo apt-get install -y --no-install-recommends \
@@ -183,6 +202,8 @@ RUN --mount=type=bind,source=".devcontainer/config",target="/tmp/config",ro \
         fakeroot \
         python3-colcon-mixin \
         ros-${ROS_DISTRO}-diagnostic-updater \
+        ros-${ROS_DISTRO}-ffmpeg-image-transport \
+        ros-${ROS_DISTRO}-image-transport-plugins \
         ros-${ROS_DISTRO}-magic-enum \
         ros-${ROS_DISTRO}-nav-msgs \
         ros-${ROS_DISTRO}-nav2-bringup \
@@ -201,46 +222,12 @@ RUN --mount=type=bind,source=".devcontainer/config",target="/tmp/config",ro \
     echo "[ -f ${COLCON_WS}/install/setup.bash ] && source ${COLCON_WS}/install/setup.bash" | sudo tee -a "/etc/bash.bashrc" && \
     cp "/tmp/config/colcon_defaults.yaml" "${HOME}/.colcon/defaults.yaml"
 
-# Install ffmpeg_image_transport.
-RUN mkdir -p "${HOME}/dependencies/colcon_ws/src" && cd "${HOME}/dependencies/colcon_ws/src" && \
-    git clone -b "3.0.2" --depth 1 "https://github.com/ros-misc-utilities/ffmpeg_image_transport.git" && \
-    cd ".." && \
-    vcs import <"src/ffmpeg_image_transport/ffmpeg_image_transport.repos" && \
-    source "/opt/ros/${ROS_DISTRO}/setup.bash" && \
-    sudo apt-get update && rosdep update --rosdistro "${ROS_DISTRO}" && sudo -E rosdep install -y --from-paths "." --ignore-src && \
-    cd "src" && \
-    \
-    for package in "ffmpeg_encoder_decoder" "ffmpeg_image_transport_msgs" "ffmpeg_image_transport"; do \
-        cd "${package}" && \
-        # Generate debian files.
-        bloom-generate rosdebian && \
-        # Disable building tests and treat deprecation warnings as non-fatal.
-        sed -i 's/dh_auto_configure --/dh_auto_configure -- -DBUILD_TESTING=OFF -DCMAKE_CXX_FLAGS="-Wno-error=deprecated-declarations"/g' "debian/rules" && \
-        # Use all cores for building.
-        sed -i 's/\bdh_auto_build\b/& -- -j$(nproc)/g' "debian/rules" && \
-        # Ignore missing info for shlibdeps.
-        sed -i 's/dh_shlibdeps -/dh_shlibdeps --dpkg-shlibdeps-params=--ignore-missing-info -/g' "debian/rules" && \
-        # Build the package.
-        fakeroot "debian/rules" binary && \
-        # Install the package.
-        cd ".." && sudo apt-get install -y "./"*".deb" && rm "./"*".deb"; \
-    done && \
-    \
-    rm -rf "${HOME}/dependencies" && \
-    sudo rm -rf "${HOME}/.ros/rosdep/"* && \
-    sudo apt-get -y autoremove && sudo apt-get clean && sudo rm -rf "/var/lib/apt/lists/"*
-
-# Install image_transport_plugins.
-RUN sudo apt-get update && sudo apt-get install -y --no-install-recommends \
-        ros-${ROS_DISTRO}-image-transport-plugins && \
-    sudo apt-get -y autoremove && sudo apt-get clean && sudo rm -rf "/var/lib/apt/lists/"*
-
 #########################################################################################################
-# Apply patches.                                                                                        #
+# Apply late patches (to everything installed above).                                                   #
 #########################################################################################################
 WORKDIR /
 
-RUN --mount=type=bind,source=".devcontainer/patches",target="/tmp/patches",ro \
+RUN --mount=type=bind,source=".devcontainer/patches/late",target="/tmp/patches",ro \
     # Apply general patches.
     for PATCH in "/tmp/patches/"*".patch"; do \
         # Check if the patch file actually exists (glob might return the pattern if no files match).
