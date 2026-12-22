@@ -6,3 +6,11 @@ scouting:
     autoconnect:
       router:
         - router
+transport:
+  link:
+    tx:
+      queue:
+        size:
+          # The default of 2 can stall the router when it sends
+          # many existing declarations to a new router.
+          control: 16
